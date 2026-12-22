@@ -6,6 +6,7 @@ from fastapi import FastAPI, HTTPException, Request
 from sqlalchemy import text
 from sqlalchemy.exc import SQLAlchemyError
 
+from . import auth, batches
 from .database import REQUIRED_TABLES, build_engine, check_schema
 
 
@@ -21,6 +22,7 @@ async def lifespan(app: FastAPI):
                 "name, username, password and access permissions."
             ) from None
         app.state.engine = engine
+        app.state.sessions = auth.Sessions()
         print(f"MySQL connected. All {len(REQUIRED_TABLES)} required tables found.")
         yield
     finally:
@@ -28,6 +30,8 @@ async def lifespan(app: FastAPI):
 
 
 app = FastAPI(title="Calibo Attendance API", lifespan=lifespan)
+app.include_router(auth.router)
+app.include_router(batches.router)
 
 
 @app.get("/health")

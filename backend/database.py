@@ -1,9 +1,11 @@
 """MySQL configuration and read-only startup checks."""
 
 import os
+from getpass import getpass
 from pathlib import Path
 
 from dotenv import load_dotenv
+from fastapi import Request
 from sqlalchemy import URL, Engine, create_engine, inspect
 
 load_dotenv(Path(__file__).with_name(".env"), interpolate=False)
@@ -14,6 +16,18 @@ REQUIRED_TABLES = {
     "leave_applications", "leave_approvals", "attendance_audit_logs",
     "notifications", "system_settings",
 }
+
+
+def prompt_db_credentials() -> None:
+    if not os.getenv("DB_USER"):
+        os.environ["DB_USER"] = input("MySQL username: ").strip()
+    if not os.getenv("DB_PASSWORD"):
+        os.environ["DB_PASSWORD"] = getpass("MySQL password: ")
+
+
+def get_connection(request: Request):
+    with request.app.state.engine.connect() as connection:
+        yield connection
 
 
 def build_engine() -> Engine:
