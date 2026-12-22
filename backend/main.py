@@ -3,10 +3,12 @@
 from contextlib import asynccontextmanager
 
 from fastapi import FastAPI, HTTPException, Request
+from fastapi.exceptions import RequestValidationError
+from fastapi.responses import JSONResponse
 from sqlalchemy import text
 from sqlalchemy.exc import SQLAlchemyError
 
-from . import auth, batches
+from . import admin, assignments, auth, batches
 from .database import REQUIRED_TABLES, build_engine, check_schema
 
 
@@ -32,6 +34,18 @@ async def lifespan(app: FastAPI):
 app = FastAPI(title="Calibo Attendance API", lifespan=lifespan)
 app.include_router(auth.router)
 app.include_router(batches.router)
+app.include_router(admin.router)
+app.include_router(assignments.router)
+
+
+@app.exception_handler(RequestValidationError)
+async def invalid_request(request: Request, exc: RequestValidationError):
+    # The default response can echo the submitted password or the entire form.
+    detail = [
+        {key: error[key] for key in ("loc", "msg", "type")}
+        for error in exc.errors()
+    ]
+    return JSONResponse(status_code=422, content={"detail": detail})
 
 
 @app.get("/health")

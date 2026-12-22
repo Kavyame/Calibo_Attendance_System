@@ -11,6 +11,7 @@ from sqlalchemy.pool import StaticPool
 from backend.auth import hasher
 from backend.create_admin import create_admin
 from backend.main import app
+from backend.reset_password import reset_password
 
 
 def make_test_database():
@@ -18,13 +19,15 @@ def make_test_database():
                            connect_args={"check_same_thread": False})
     with engine.begin() as db:
         for table in [
-            "users (user_id INTEGER PRIMARY KEY, full_name, email, password_hash, user_role, is_active DEFAULT 1)",
-            "courses (course_id, course_code, course_name)",
-            "trainers (trainer_id, trainer_code)",
-            "batches (batch_id, course_id, batch_name, start_date, end_date, batch_status)",
-            "learners (learner_id, learner_code, joining_date)",
-            "learner_batches (learner_id, batch_id, start_date, end_date)",
+            "users (user_id INTEGER PRIMARY KEY, full_name, email UNIQUE, password_hash, user_role, is_active DEFAULT 1, mobile)",
+            "courses (course_id INTEGER PRIMARY KEY, course_code UNIQUE, course_name)",
+            "trainers (trainer_id PRIMARY KEY, trainer_code UNIQUE)",
+            "batches (batch_id INTEGER PRIMARY KEY, course_id, batch_name, start_date, end_date, batch_status)",
+            "learners (learner_id PRIMARY KEY, learner_code UNIQUE, joining_date)",
+            "learner_batches (enrollment_id INTEGER PRIMARY KEY, learner_id, batch_id, start_date, end_date)",
             "trainer_batches (trainer_id, batch_id, start_date, end_date)",
+            "attendance (enrollment_id, batch_id, attendance_date)",
+            "leave_applications (enrollment_id, leave_status, from_date, to_date, duration, reason)",
         ]:
             db.exec_driver_sql("CREATE TABLE " + table)
     return engine
@@ -96,3 +99,22 @@ class AuthTests(unittest.IsolatedAsyncioTestCase):
         response = await self.client.post("/auth/login", data={
             "username": "learner@example.com", "password": self.password})
         self.assertEqual(response.status_code, 401)
+
+    async def test_local_password_reset(self):
+        email = "trainer@example.com"
+        new_password = secrets.token_urlsafe(24)
+        with patch("backend.reset_password.getpass", side_effect=[new_password, "mismatch"]):
+            with self.assertRaises(ValueError):
+                reset_password(self.engine, email)
+        await self.login("trainer")
+        with patch("backend.reset_password.getpass", side_effect=[new_password, new_password]):
+            reset_password(self.engine, email)
+        old = await self.client.post("/auth/login", data={"username": email, "password": self.password})
+        self.assertEqual(old.status_code, 401)
+        await self.login("learner")
+        self.password = new_password
+        headers = await self.login("trainer")
+        batches = await self.client.get("/batches", headers=headers)
+        self.assertEqual([row["batch_id"] for row in batches.json()], [1])
+        with self.assertRaises(ValueError):
+            reset_password(self.engine, "admin@example.com")
