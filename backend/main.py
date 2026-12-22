@@ -1,0 +1,41 @@
+"""Run from the project root with python -m backend."""
+
+from contextlib import asynccontextmanager
+
+from fastapi import FastAPI, HTTPException, Request
+from sqlalchemy import text
+from sqlalchemy.exc import SQLAlchemyError
+
+from .database import REQUIRED_TABLES, build_engine, check_schema
+
+
+@asynccontextmanager
+async def lifespan(app: FastAPI):
+    engine = build_engine()
+    try:
+        try:
+            check_schema(engine)
+        except SQLAlchemyError:
+            raise RuntimeError(
+                "Cannot open the MySQL database. Check the server, port, database "
+                "name, username, password and access permissions."
+            ) from None
+        app.state.engine = engine
+        print(f"MySQL connected. All {len(REQUIRED_TABLES)} required tables found.")
+        yield
+    finally:
+        engine.dispose()
+
+
+app = FastAPI(title="Calibo Attendance API", lifespan=lifespan)
+
+
+@app.get("/health")
+def health(request: Request):
+    """Check the live database connection without reading learner data."""
+    try:
+        with request.app.state.engine.connect() as connection:
+            connection.execute(text("SELECT 1")).scalar_one()
+    except SQLAlchemyError:
+        raise HTTPException(status_code=503, detail="Database unavailable") from None
+    return {"status": "ok", "database": "connected"}
