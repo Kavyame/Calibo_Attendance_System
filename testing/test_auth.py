@@ -26,14 +26,30 @@ def make_test_database():
             "learners (learner_id PRIMARY KEY, learner_code UNIQUE, joining_date)",
             "learner_batches (enrollment_id INTEGER PRIMARY KEY, learner_id, batch_id, start_date, end_date)",
             "trainer_batches (trainer_id, batch_id, start_date, end_date)",
-            "attendance (enrollment_id, batch_id, attendance_date)",
-            "leave_applications (enrollment_id, leave_status, from_date, to_date, duration, reason)",
+            """attendance (attendance_id INTEGER PRIMARY KEY, enrollment_id, learner_id, batch_id,
+                attendance_date, attendance_status, leave_id, other_half_status, marked_by,
+                UNIQUE(learner_id, batch_id, attendance_date))""",
+            """leave_applications (leave_id INTEGER PRIMARY KEY, enrollment_id, leave_status,
+                from_date, to_date, duration, reason)""",
+            "holidays (holiday_date PRIMARY KEY, holiday_name, created_by)",
+            "system_settings (setting_key PRIMARY KEY, setting_value, updated_by)",
+            """attendance_audit_logs (audit_id INTEGER PRIMARY KEY, attendance_id,
+                old_status, new_status, old_other_half, new_other_half, changed_by,
+                changed_at DEFAULT CURRENT_TIMESTAMP)""",
         ]:
             db.exec_driver_sql("CREATE TABLE " + table)
+        db.exec_driver_sql("""
+            CREATE TRIGGER log_attendance_correction AFTER UPDATE ON attendance BEGIN
+                INSERT INTO attendance_audit_logs (attendance_id, old_status, new_status,
+                    old_other_half, new_other_half, changed_by)
+                VALUES (NEW.attendance_id, OLD.attendance_status, NEW.attendance_status,
+                    OLD.other_half_status, NEW.other_half_status, NEW.marked_by);
+            END
+        """)
     return engine
 
 
-class AuthTests(unittest.IsolatedAsyncioTestCase):
+class AcademyTestCase(unittest.IsolatedAsyncioTestCase):
     async def asyncSetUp(self):
         self.engine = make_test_database()
         self.password = secrets.token_urlsafe(20)
@@ -67,6 +83,8 @@ class AuthTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(response.status_code, 200)
         return {"Authorization": "Bearer " + response.json()["access_token"]}
 
+
+class AuthTests(AcademyTestCase):
     async def test_permissions(self):
         self.assertEqual((await self.client.get("/batches")).status_code, 401)
         for name, visible, roster_code in [
