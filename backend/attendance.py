@@ -6,7 +6,7 @@ from typing import Annotated
 from fastapi import APIRouter, Depends, HTTPException, Query
 from sqlalchemy import text
 
-from .admin import DB, lock_row, write
+from .admin import DB, correction_days, lock_row, write
 from .assignments import as_date
 from .attendance_rules import Correction, Submission, resolve_mark, summary, today
 from .auth import User, require_roles
@@ -157,10 +157,7 @@ def correct(attendance_id: int, body: Correction, user: Staff, db: DB):
         day, batch = as_date(target["attendance_date"]), target["batch_id"]
         check_day(db, user, batch, day, editing=True)
         if user.user_role == "TRAINER":
-            days = db.scalar(text("""
-                SELECT setting_value FROM system_settings WHERE setting_key='trainer_correction_days'
-            """))
-            if (today() - day).days > (int(days) if str(days).isdigit() else 0):
+            if (today() - day).days > correction_days(db):
                 raise HTTPException(403, "Trainer correction period ended. Contact an admin.")
         rows = day_rows(db, batch, day, editing=True)
         row = next((r for r in rows if r["attendance_id"] == attendance_id), None)

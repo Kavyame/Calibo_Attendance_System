@@ -7,8 +7,9 @@ from fastapi import APIRouter, Depends, HTTPException
 from sqlalchemy import Connection, text
 from sqlalchemy.exc import IntegrityError
 
-from .admin_models import AccountStatus, Batch, Course, Learner, NewLearner, NewTrainer, Trainer
-from .auth import hasher, require_roles
+from .admin_models import AccountStatus, CorrectionPolicy, Batch, Course, Learner, NewLearner, NewTrainer, Trainer
+from .attendance_rules import today
+from .auth import User, current_user, hasher, require_roles
 from .database import get_connection
 
 DB = Annotated[Connection, Depends(get_connection)]
@@ -127,13 +128,14 @@ def list_trainers(db: DB):
 def list_learners(db: DB):
     return db.execute(text("""
         SELECT l.learner_id, l.learner_code, l.joining_date, u.full_name, u.email, u.mobile,
-               u.is_active, lb.batch_id, b.batch_name
+               u.is_active, b.batch_id, b.batch_name, c.course_name
         FROM learners l JOIN users u ON u.user_id=l.learner_id
         LEFT JOIN learner_batches lb ON lb.learner_id=l.learner_id
-            AND lb.start_date <= CURRENT_DATE AND (lb.end_date IS NULL OR lb.end_date >= CURRENT_DATE)
-        LEFT JOIN batches b ON b.batch_id=lb.batch_id
+            AND lb.start_date <= :today AND (lb.end_date IS NULL OR lb.end_date >= :today)
+        LEFT JOIN batches b ON b.batch_id=lb.batch_id AND :today BETWEEN b.start_date AND b.end_date
+        LEFT JOIN courses c ON c.course_id=b.course_id
         ORDER BY u.full_name, l.learner_id
-    """)).mappings().all()
+    """), {"today": today()}).mappings().all()
 
 
 def save_profile(db, profile, user_id=None):
@@ -201,3 +203,39 @@ def change_account_status(user_id: int, body: AccountStatus, db: DB):
         db.execute(text("UPDATE users SET is_active=:active WHERE user_id=:id"),
                    {"id": user_id, "active": body.is_active})
     return {"user_id": user_id, "is_active": body.is_active}
+
+
+def correction_days(db):
+    value = db.scalar(text("""
+        SELECT setting_value FROM system_settings WHERE setting_key='trainer_correction_days'
+    """))
+    return int(value) if str(value).isdigit() else 0
+
+
+@router.get("/correction-policy")
+def get_correction_policy(db: DB) -> CorrectionPolicy:
+    """Zero means trainers may correct attendance only on the same day in India."""
+    return CorrectionPolicy(trainer_correction_days=correction_days(db))
+
+
+@router.put("/correction-policy")
+def set_correction_policy(body: CorrectionPolicy, db: DB,
+                          user: User = Depends(current_user)) -> CorrectionPolicy:
+    """Set how many previous calendar days a trainer may correct in an assigned batch."""
+    params = {"days": str(body.trainer_correction_days), "actor": user.user_id}
+    with write(db):
+        suffix = " FOR UPDATE" if db.dialect.name == "mysql" else ""
+        exists = db.scalar(text("""
+            SELECT 1 FROM system_settings WHERE setting_key='trainer_correction_days'
+        """ + suffix))
+        if exists:
+            db.execute(text("""
+                UPDATE system_settings SET setting_value=:days, updated_by=:actor
+                WHERE setting_key='trainer_correction_days'
+            """), params)
+        else:
+            db.execute(text("""
+                INSERT INTO system_settings (setting_key, setting_value, updated_by)
+                VALUES ('trainer_correction_days', :days, :actor)
+            """), params)
+    return body

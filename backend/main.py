@@ -8,7 +8,7 @@ from fastapi.responses import JSONResponse
 from sqlalchemy import text
 from sqlalchemy.exc import SQLAlchemyError
 
-from . import admin, assignments, attendance, auth, batches, dashboards, holidays, leaves, notifications, reports
+from . import admin, assignments, attendance, auth, batches, dashboards, holidays, leaves, notifications, recovery, reports
 from .database import REQUIRED_TABLES, build_engine, check_schema
 
 
@@ -25,6 +25,7 @@ async def lifespan(app: FastAPI):
             ) from None
         app.state.engine = engine
         app.state.sessions = auth.Sessions()
+        app.state.recovery = recovery.Recovery()
         print(f"MySQL connected. All {len(REQUIRED_TABLES)} required tables found.")
         yield
     finally:
@@ -33,6 +34,7 @@ async def lifespan(app: FastAPI):
 
 app = FastAPI(title="Calibo Attendance API", lifespan=lifespan)
 app.include_router(auth.router)
+app.include_router(recovery.router)
 app.include_router(batches.router)
 app.include_router(admin.router)
 app.include_router(assignments.router)

@@ -87,3 +87,7 @@ class Transfer(AdminInput):
     from_batch_id: PositiveInt
     to_batch_id: PositiveInt
     effective_date: date
+
+
+class CorrectionPolicy(AdminInput):
+    trainer_correction_days: int = Field(ge=0, strict=True)

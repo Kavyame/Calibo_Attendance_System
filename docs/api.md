@@ -10,6 +10,8 @@ Run `python -m backend` from the project root with the virtual environment activ
 | POST | `/auth/login` | Send form fields `username` (registered email) and `password`. Returns a bearer token. |
 | GET | `/auth/me` | Read the account ID, name, email and role for the current session. |
 | POST | `/auth/change-password` | Change the signed-in account's password. Requires the current password. |
+| POST | `/auth/forgot-password` | Request a recovery code by email. No login required. |
+| POST | `/auth/reset-password` | Use a recovery code to set a new password. No login required. |
 | POST | `/auth/logout` | Revoke the current session. Returns 204. |
 
 Send the bearer token in the Authorization header. Login sessions last 30 minutes. Restarting the development server ends sessions. Clear the client token on logout, a 401 response or a successful password change.
@@ -42,7 +44,17 @@ A successful change returns HTTP 200 and ends all existing sessions for that acc
 
 For a manual check, use a dedicated local test account. Sign in, change its password, then retry GET /auth/me with the previous session. Expect 401. Clear the old authorization and sign in again with the new password. Never share Swagger request bodies, generated curl commands, tokens or screenshots containing credentials.
 
-Forgotten passwords require a separate recovery process. A local database operator can stop the API and use `python -m backend.reset_password` with a trainer or learner email. This tool does not reset administrator passwords. The API has no public recovery endpoint.
+### Recovering a forgotten password
+
+To enable email, set `RECOVERY_SMTP_HOST`, `RECOVERY_SMTP_USER`, `RECOVERY_SMTP_PASSWORD` and `RECOVERY_FROM` in the local `backend/.env` file and restart the server. Use an authorized sender and an SMTP service with implicit TLS on port 465. Keep credentials out of Git. Missing settings produce HTTP 503 on the request endpoint. The rest of the app works without email.
+
+1. Send `{"email":"learner@example.com"}` to `POST /auth/forgot-password`, replacing the example with a registered test mailbox you control. With mail configured, a valid request returns 202. The response does not reveal account eligibility or confirm delivery.
+2. Send the emailed `code`, `new_password` and `confirm_password` as JSON to `POST /auth/reset-password`. The password rules above apply. Codes expire after 15 minutes. An invalid or expired code returns 400. Request a fresh code if the proposed password matches the previous one.
+3. On HTTP 200, clear any saved session and sign in with the new password. A reset ends all sessions for the account.
+
+The server limits recovery requests to three per address or account and 20 per client IP in 15 minutes. It returns 429 after 30 reset attempts per IP in that period. The development server keeps sessions, recovery codes and counters in memory. Restarting it clears them. Use shared state before running multiple workers.
+
+For offline recovery, a local database operator can stop the API and run `python -m backend.reset_password` for a trainer or learner. This command excludes administrator accounts.
 
 ## Academy administration
 
@@ -62,13 +74,14 @@ Only admins can access these operations. Assignment dates include both endpoints
 | GET, POST | `/admin/learners/{learner_id}/assignments` | View enrollment history or enroll a learner. |
 | POST | `/admin/learners/{learner_id}/transfer` | Move a learner from one batch to another. |
 | GET, POST | `/admin/trainers/{trainer_id}/assignments` | Read or create trainer assignments. |
+| GET, PUT | `/admin/correction-policy` | Read or set `trainer_correction_days` as a nonnegative integer. The default (0) allows only same-day corrections. A value of 1 also allows yesterday. |
 | GET, PUT | `/admin/leave-policy` | Read or set trainer decision authority and backdated applications. |
 | POST | `/admin/holidays` | Add a non-working date. |
 | PATCH, DELETE | `/admin/holidays/{holiday_date}` | Rename or remove a holiday. |
 
 ## Batches, attendance and leave
 
-Staff means admins and trainers. Trainer access is limited to assigned batches. Send dates as YYYY-MM-DD.
+Staff means admins and trainers. Trainer access is limited to assigned batches. Send dates as YYYY-MM-DD. Current enrollments and trainer correction windows use India Standard Time.
 
 | Method | Path | Access and purpose |
 | --- | --- | --- |
