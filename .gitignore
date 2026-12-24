@@ -9,6 +9,9 @@ __pycache__/
 .env.*
 !.env.example
 
+# Supporting documents for leave applications
+/backend/private_uploads/
+
 # Frontend
 node_modules/
 dist/

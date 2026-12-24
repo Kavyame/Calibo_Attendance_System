@@ -10,6 +10,7 @@ from .admin import DB, lock_row, write
 from .assignments import as_date
 from .attendance_rules import Correction, Submission, resolve_mark, summary, today
 from .auth import User, require_roles
+from .leave_attendance import with_pending
 
 router = APIRouter(prefix="/attendance", tags=["Attendance"])
 Staff = Annotated[User, Depends(require_roles("ADMIN", "TRAINER"))]
@@ -78,7 +79,8 @@ def daily_roster(batch_id: int, attendance_date: date, user: Staff, db: DB):
         result.append({
             "learner_id": row["learner_id"], "learner_code": row["learner_code"],
             "full_name": row["full_name"], "attendance_id": row["attendance_id"],
-            "attendance_status": row["attendance_status"], "other_half_status": row["other_half_status"],
+            "attendance_status": "PENDING" if row["leave_status"] == "PENDING" else row["attendance_status"],
+            "other_half_status": row["other_half_status"],
             "leave_status": row["leave_status"], "leave_duration": row["duration"],
             "needs_mark": bool(row["is_active"] and not protected and (
                 row["attendance_id"] is None or
@@ -119,6 +121,9 @@ def submit(body: Submission, user: Staff, db: DB):
             if existing and uid not in marks and not half_unmarked:
                 continue
             values = resolve_mark(row, marks.get(uid))
+            if values[0] == "PENDING":
+                # The application supplies a temporary status until review.
+                continue
             if existing:
                 if half_unmarked and row["leave_id"] == values[1] and values[2]:
                     save_update(db, existing, values, user.user_id)
@@ -200,4 +205,5 @@ def my_history(user: Learner, db: DB, year: int | None = Query(None, ge=1000, le
         LEFT JOIN holidays h ON h.holiday_date=a.attendance_date
         WHERE a.learner_id=:uid AND a.attendance_date <= :today AND h.holiday_date IS NULL
     """ + period + " ORDER BY a.attendance_date DESC"), params).mappings().all()
-    return {"summary": summary(rows), "records": rows}
+    records = with_pending(db, user.user_id, rows, params.get("start"), params.get("stop"))
+    return {"summary": summary(records), "records": records}
