@@ -8,7 +8,7 @@ from fastapi.responses import JSONResponse
 from sqlalchemy import text
 from sqlalchemy.exc import SQLAlchemyError
 
-from . import admin, assignments, attendance, auth, batches, leaves
+from . import admin, assignments, attendance, auth, batches, holidays, leaves, notifications
 from .database import REQUIRED_TABLES, build_engine, check_schema
 
 
@@ -38,6 +38,8 @@ app.include_router(admin.router)
 app.include_router(assignments.router)
 app.include_router(attendance.router)
 app.include_router(leaves.router)
+app.include_router(holidays.router)
+app.include_router(notifications.router)
 
 
 @app.exception_handler(RequestValidationError)

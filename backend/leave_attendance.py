@@ -9,11 +9,12 @@ from .assignments import as_date
 from .attendance_rules import today
 
 
-def working_dates(db, start, end):
+def working_dates(db, start, end, *, editing=False):
     """All dates except those explicitly recorded as non-working."""
+    suffix = " FOR SHARE" if editing and db.dialect.name == "mysql" else ""
     excluded = {as_date(day) for day in db.scalars(text("""
         SELECT holiday_date FROM holidays WHERE holiday_date BETWEEN :start AND :end
-    """), {"start": start, "end": end})}
+    """ + suffix), {"start": start, "end": end})}
     for offset in range((end - start).days + 1):
         day = start + timedelta(days=offset)
         if day not in excluded:
@@ -51,7 +52,7 @@ def with_pending(db, learner_id, rows, start=None, stop=None):
 def apply_approval(db, request, reviewer_id):
     """Run inside the review transaction, retaining the attended half when known."""
     start, end = as_date(request["from_date"]), as_date(request["to_date"])
-    days = list(working_dates(db, start, end))
+    days = list(working_dates(db, start, end, editing=True))
     if not days:
         raise HTTPException(409, "This request no longer contains any working days.")
     suffix = " FOR UPDATE" if db.dialect.name == "mysql" else ""
@@ -66,6 +67,9 @@ def apply_approval(db, request, reviewer_id):
         row = by_date.get(day)
         params = dict(leave_id=request["leave_id"], actor=reviewer_id)
         if row:
+            # A removed holiday can reveal an already completed half-day.
+            if row["leave_id"] == request["leave_id"] and row["attendance_status"] == "ON_LEAVE":
+                continue
             if row["leave_id"] not in (None, request["leave_id"]):
                 raise HTTPException(409, "Another leave already covers this attendance record.")
             other = None
@@ -86,4 +90,4 @@ def apply_approval(db, request, reviewer_id):
             UPDATE attendance SET attendance_status='ON_LEAVE', other_half_status=:other,
                 leave_id=:leave_id, marked_by=:actor WHERE attendance_id=:id
         """), updates)
-    return len(days)
+    return len(inserts) + len(updates)

@@ -110,7 +110,7 @@ def apply(body: Application, db: DB, user: Learner):
         lock_row(db, eligible + " AND enrollment_id=:id",
                  {**params, "id": enrollment["enrollment_id"]}, "Enrollment")
         check_overlap(db, user.user_id, start, end)
-        if next(working_dates(db, start, end), None) is None:
+        if next(working_dates(db, start, end, editing=True), None) is None:
             raise HTTPException(422, "The leave must include a working day.")
         result = db.execute(text("""
             INSERT INTO leave_applications (enrollment_id, from_date, to_date, duration, reason, leave_status)

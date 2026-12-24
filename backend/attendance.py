@@ -39,7 +39,8 @@ def check_day(db, user, batch_id, day, *, editing=False):
         raise HTTPException(422, "Choose a date in this batch up to today.")
     if editing and batch["batch_status"] != "ACTIVE" and user.user_role != "ADMIN":
         raise HTTPException(409, "Only an admin can edit attendance for a closed batch.")
-    if db.scalar(text("SELECT 1 FROM holidays WHERE holiday_date=:day"), params):
+    suffix = " FOR SHARE" if editing and db.dialect.name == "mysql" else ""
+    if db.scalar(text("SELECT 1 FROM holidays WHERE holiday_date=:day" + suffix), params):
         raise HTTPException(409, "The selected date is a holiday or non-working day.")
 
 
