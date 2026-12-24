@@ -50,20 +50,22 @@ def resolve_mark(row, mark):
     return (mark, None, None)
 
 
-def summary(records):
+def summary(records, *, grouped=False):
     """Use completed marks only. Unmarked dates are not assumed to be absences."""
     counts = {"PRESENT": 0, "LATE": 0, "ABSENT": 0, "ON_LEAVE": 0}
     pending = 0
     for row in records:
+        # Dashboard queries combine identical marks before sending them to Python.
+        weight = row["occurrences"] if grouped else 1
         status = row["attendance_status"]
         if status == "PENDING":
-            pending += 1
+            pending += weight
         elif status == "ON_LEAVE" and row["duration"] == "HALF_DAY":
-            counts["ON_LEAVE"] += 0.5
+            counts["ON_LEAVE"] += weight * 0.5
             if row["other_half_status"]:
-                counts[row["other_half_status"]] += 0.5
+                counts[row["other_half_status"]] += weight * 0.5
         else:
-            counts[status] += 1
+            counts[status] += weight
 
     attended = counts["PRESENT"] + counts["LATE"]
     denominator = attended + counts["ABSENT"]

@@ -192,7 +192,12 @@ def my_history(user: Learner, db: DB, year: int | None = Query(None, ge=1000, le
     """Personal attendance across transfers. Supply both year and month for a monthly view."""
     if (year is None) != (month is None):
         raise HTTPException(422, "Supply year and month together.")
-    params = {"uid": user.user_id, "today": today()}
+    return personal_history(db, user.user_id, year, month)
+
+
+def personal_history(db, learner_id, year=None, month=None):
+    """Use the same attendance and pending-leave rules for history and dashboard."""
+    params = {"uid": learner_id, "today": today()}
     period = ""
     if year is not None:
         params["start"] = date(year, month, 1)
@@ -206,5 +211,5 @@ def my_history(user: Learner, db: DB, year: int | None = Query(None, ge=1000, le
         LEFT JOIN holidays h ON h.holiday_date=a.attendance_date
         WHERE a.learner_id=:uid AND a.attendance_date <= :today AND h.holiday_date IS NULL
     """ + period + " ORDER BY a.attendance_date DESC"), params).mappings().all()
-    records = with_pending(db, user.user_id, rows, params.get("start"), params.get("stop"))
+    records = with_pending(db, learner_id, rows, params.get("start"), params.get("stop"))
     return {"summary": summary(records), "records": records}
