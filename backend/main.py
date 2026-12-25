@@ -1,10 +1,12 @@
 """Run from the project root with python -m backend."""
 
 from contextlib import asynccontextmanager
+from pathlib import Path
 
 from fastapi import FastAPI, HTTPException, Request
 from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse
+from fastapi.staticfiles import StaticFiles
 from sqlalchemy import text
 from sqlalchemy.exc import SQLAlchemyError
 
@@ -65,3 +67,9 @@ def health(request: Request):
     except SQLAlchemyError:
         raise HTTPException(status_code=503, detail="Database unavailable") from None
     return {"status": "ok", "database": "connected"}
+
+
+# Register the compiled client last so API endpoints and Swagger take priority.
+frontend = Path(__file__).resolve().parents[1] / "frontend" / "dist"
+if (frontend / "index.html").is_file():
+    app.mount("/", StaticFiles(directory=frontend, html=True), name="frontend")
